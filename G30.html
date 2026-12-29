@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>G30 Монитор</title>
+<style>
+/* Палитра без пары «красный/зелёный»: голубой = холодно, белый = норма, оранжевый = внимание.
+   Каждое состояние продублировано словом и значком. */
+:root{color-scheme:dark;--bg:#101416;--panel:#1b2124;--ink:#f4f6f6;--mute:#a9b4b8;--line:#354046;--cold:#56b4e9;--hot:#f0a020}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 24px) env(safe-area-inset-left)}
+main{max-width:720px;margin:auto;padding:0 16px}
+h1{font-size:18px;margin:0}h2{font-size:20px;margin:32px 0 10px}
+p{margin:6px 0}.mute{color:var(--mute);font-size:14px}
+button,select{font:600 16px system-ui,sans-serif;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 16px}
+button.main{background:var(--ink);color:#101416;border-color:var(--ink)}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--cold);outline-offset:2px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0}
+#status{padding:10px 14px;border-radius:10px;background:var(--panel);font-size:15px}
+#status.warn{border:2px solid var(--hot)}
+.big{display:flex;align-items:flex-end;gap:10px;margin-top:20px;font-variant-numeric:tabular-nums}
+#oil{font-size:min(38vw,176px);line-height:.88;font-weight:700;letter-spacing:-.04em}
+.big span{font-size:32px;color:var(--mute)}
+#zone{font-size:22px;font-weight:700;margin-top:16px}
+.cold{color:var(--cold)}.hot{color:var(--hot)}
+.scale{position:relative;margin:34px 0 26px;height:16px;display:flex;gap:3px}
+.scale i{height:100%;background:var(--ink)}
+.scale i:first-of-type{background:var(--cold);border-radius:8px 0 0 8px}
+.scale i:last-of-type{background:repeating-linear-gradient(45deg,var(--hot) 0 6px,#7a4d00 6px 10px);border-radius:0 8px 8px 0}
+.scale b{position:absolute;top:22px;font-size:13px;font-weight:400;color:var(--mute);transform:translateX(-50%)}
+#ptr{position:absolute;top:-16px;width:0;height:0;border:9px solid transparent;border-top:14px solid var(--ink);transform:translateX(-50%);transition:left .4s}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+.t{background:var(--panel);border-radius:12px;padding:12px 14px}
+.t strong{display:block;font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums}
+.t small{font-size:14px;color:var(--mute)}.t em{display:block;font-style:normal;font-size:13px;color:var(--mute)}
+.t.bad{outline:2px solid var(--hot)}
+#chart{width:100%;height:170px;display:block}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+ul{padding:0;margin:10px 0;list-style:none}li{background:var(--panel);border-radius:10px;padding:10px 14px;margin-bottom:8px}
+details{margin-top:28px;border-top:1px solid var(--line);padding-top:8px}summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+textarea{width:100%;height:200px;background:#0a0d0e;color:var(--ink);border:1px solid var(--line);border-radius:10px;font:13px/1.4 ui-monospace,monospace;padding:10px}
+label{display:flex;align-items:center;gap:10px;min-height:44px}input[type=checkbox]{width:24px;height:24px;accent-color:var(--cold)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body><main>
+<header><h1>G30 Монитор</h1><button id="connect" class="main">Подключить</button></header>
+<div id="status" role="status">Демо-режим: цифры ненастоящие. Нажмите «Подключить», чтобы читать данные машины.</div>
+
+<section aria-label="Температура масла">
+ <div class="big"><div id="oil">—</div><span>°C масло</span></div>
+ <div id="zone">Нет данных</div><p class="mute" id="src"></p>
+ <div class="scale" id="scale"><i style="width:43.75%"></i><i style="width:31.25%"></i><i style="width:25%"></i>
+  <b style="left:43.75%">70</b><b style="left:75%">120</b><b style="left:4%">0</b><b style="left:96%">160</b><div id="ptr" hidden></div></div>
+</section>
+
+<section><h2>Состояние</h2><div id="grid"></div></section>
+
+<section><h2>Последние 15 минут</h2><svg id="chart" role="img" aria-label="График температуры масла и охлаждающей жидкости"></svg>
+<p class="mute">Сплошная линия: масло. Пунктир: охлаждающая жидкость.</p></section>
+
+<section><h2>Ошибки двигателя</h2>
+<div class="row"><button id="dtc">Проверить ошибки</button></div><div id="dtcOut" aria-live="polite"></div>
+<p class="mute">Читаются стандартные коды OBD2, связанные с выбросами. Ошибки ABS, подушек, кузова и собственные коды BMW здесь не видны.</p></section>
+
+<details><summary>Настройки</summary>
+<label for="srcSel">Источник температуры масла</label>
+<select id="srcSel"></select>
+<label><input type="checkbox" id="snd">Звук: масло прогрето и перегрев</label></details>
+<details><summary>Журнал связи</summary><p class="mute">Если что-то не читается, скопируйте журнал и пришлите его Claude.</p>
+<textarea id="log" readonly aria-label="Журнал связи"></textarea><div class="row" style="margin-top:8px"><button id="copy">Скопировать журнал</button></div></details>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+
+/* ---------- Источники данных ---------- */
+const u16=b=>b[0]*256+b[1], s16=b=>{const v=u16(b);return v>32767?v-65536:v};
+// Заводские идентификаторы BMW B48: сообщество, не официальная документация.
+const OIL=[
+ {id:'015C',name:'Стандарт OBD2 (5C)',n:1,f:b=>b[0]-40},
+ {id:'225822',name:'BMW 5822',n:1,f:b=>b[0]-60},
+ {id:'224402',name:'BMW 4402, после фильтра',n:2,f:b=>u16(b)*.75-48},
+ {id:'224408',name:'BMW 4408, без сглаживания',n:2,f:b=>s16(b)/10},
+ {id:'224425',name:'BMW 4425, в поддоне',n:2,f:b=>s16(b)/10}];
+const FAST=[['rpm','010C',2,b=>u16(b)/4],['speed','010D',1,b=>b[0]],['cool','0105',1,b=>b[0]-40]];
+const SLOW=[['load','0104',1,b=>b[0]/2.55],['iat','010F',1,b=>b[0]-40],['map','010B',1,b=>b[0]/100],
+ ['fuel','012F',1,b=>b[0]/2.55],['amb','0146',1,b=>b[0]-40],['mil','0101',4,b=>b[0]]];
+const BMW=[['gear','224650',1,b=>b[0]*.75-48,v=>v>-45&&v<140]];
+
+const TILES=[['cool','Охлаждающая жидкость','°C',0],['volt','Напряжение сети','В',1],['rpm','Обороты','об/мин',0],['speed','Скорость','км/ч',0],
+ ['gear','Масло коробки','°C',0],['load','Нагрузка','%',0],['map','Давление во впуске','бар',2],['iat','Воздух на впуске','°C',0],['amb','За бортом','°C',0],['fuel','Топливо в баке','%',0]];
+
+/* ---------- Состояние и экран ---------- */
+let v={},hist=[],oilSrc=null,mode='demo',logLines=[];
+const log=s=>{logLines.push(new Date().toLocaleTimeString('ru')+' '+s);if(logLines.length>500)logLines.shift();$('log').value=logLines.join('\n')};
+const status=(t,w)=>{$('status').textContent=(w?'⚠ ':'')+t;$('status').className=w?'warn':''};
+const has=x=>x!=null&&isFinite(x);
+
+$('grid').innerHTML=TILES.map(t=>`<div class="t" id="t-${t[0]}"><small>${t[1]}</small><strong>—</strong><em></em></div>`).join('');
+function note(k){
+ if(k==='cool')return v.cool>115?['⚠ Перегрев: остановитесь',1]:v.cool<70?['Прогрев',0]:['Норма',0];
+ if(k==='volt'){const run=v.rpm>300;
+  if(run)return v.volt<12.2?['⚠ Низкое, проверьте зарядку',1]:v.volt>15.3?['⚠ Слишком высокое',1]:['Мотор работает, норма',0];
+  return v.volt<11.8?['⚠ Аккумулятор разряжен',1]:v.volt<12.2?['⚠ Низкий заряд',1]:['Мотор заглушен, норма',0]}
+ if(k==='gear')return ['Заводской параметр BMW',0];
+ if(k==='map')return ['Абсолютное, 1,0 = атмосфера',0];
+ return ['',0]}
+let zone='';
+function render(){
+ const o=v.oil,ok=has(o);$('oil').textContent=ok?Math.round(o):'—';
+ const z=!ok?'none':o<70?'cold':o<=120?'ok':o<=130?'warm':'hot';
+ $('zone').textContent={none:'Нет данных о масле',cold:'❄ Холодное: не нагружайте мотор',ok:'✓ Рабочая температура',warm:'▲ Горячее: сбавьте темп',hot:'⚠ Перегрев: снизьте нагрузку и остановитесь'}[z];
+ $('zone').className=z==='cold'?'cold':z==='warm'||z==='hot'?'hot':'';
+ if(z!==zone){if($('snd').checked){if(zone==='cold'&&z==='ok')beep(660,1);if(z==='hot')beep(990,3)}zone=z}
+ $('src').textContent=mode==='demo'?'Источник: демо':oilSrc?'Источник: '+oilSrc.name:'';
+ $('ptr').hidden=!ok;if(ok)$('ptr').style.left=Math.max(0,Math.min(100,o/1.6))+'%';
+ for(const [k,,u,d] of TILES){const e=$('t-'+k),h=has(v[k]);
+  e.children[1].textContent=h?v[k].toFixed(d).replace('.',',').replace('-','−')+' '+u:'—';
+  const [n,b]=h?note(k):['Нет данных',0];e.children[2].textContent=n;e.classList.toggle('bad',!!b)}
+}
+function draw(){
+ const s=$('chart'),W=s.clientWidth||340,H=170,now=Date.now(),span=9e5;
+ while(hist.length&&hist[0].t<now-span)hist.shift();
+ const x=t=>W-(now-t)/span*(W-34),y=T=>H-8-Math.max(0,Math.min(140,T))/140*(H-20);
+ const path=k=>{let d='',pen=0,last=0;for(const p of hist){if(!has(p[k])||p.t-last>2e4)pen=0;if(has(p[k])){d+=(pen?'L':'M')+x(p.t).toFixed(1)+' '+y(p[k]).toFixed(1);pen=1;last=p.t}}return d};
+ s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ s.innerHTML=[0,50,100].map(T=>`<line x1="34" x2="${W}" y1="${y(T)}" y2="${y(T)}" stroke="#354046"/><text x="0" y="${y(T)+4}" fill="#a9b4b8" font-size="13">${T}°</text>`).join('')+
+ `<path d="${path('cool')}" fill="none" stroke="#56b4e9" stroke-width="2.5" stroke-dasharray="6 5"/><path d="${path('oil')}" fill="none" stroke="#f4f6f6" stroke-width="3"/>`}
+const sample=()=>{hist.push({t:Date.now(),oil:v.oil,cool:v.cool});draw()};
+let ac;function beep(f,n){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();for(let i=0;i<n;i++){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.2;o.connect(g).connect(ac.destination);o.start(ac.currentTime+i*.35);o.stop(ac.currentTime+i*.35+.2)}}catch{}}
+
+/* ---------- Демо ---------- */
+let dt=0;
+function demo(){dt+=2;const w=1-Math.exp(-dt/160),j=Math.sin(dt/7);
+ v={oil:18+84*w+j,cool:20+75*(1-Math.exp(-dt/90)),rpm:1500+600*j,speed:60+20*j,volt:14.1+.2*j,gear:20+58*w,load:32+12*j,map:1.1+.3*j,iat:24,amb:4,fuel:62};render();sample()}
+for(let i=150;i>0;i--){demo();hist.at(-1).t=Date.now()-i*2000}draw();
+setInterval(()=>{if(mode==='demo')demo()},2000);
+
+/* ---------- Bluetooth LE + ELM327 ---------- */
+const U=['0000fff0','0000ffe0','000018f0','0000ae30','0000ffb0'].map(x=>x+'-0000-1000-8000-00805f9b34fb')
+ .concat('e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','6e400001-b5a3-f393-e0a9-e50e24dcca9e');
+let dev,wr,buf='',wait=null,alive=0,lock=Promise.resolve();
+const dec=new TextDecoder(),enc=new TextEncoder();
+function onData(e){const d=e.target.value;buf+=dec.decode(new Uint8Array(d.buffer,d.byteOffset,d.byteLength)).replace(/\0/g,'');
+ if(buf.includes('>')&&wait){const r=buf.slice(0,buf.indexOf('>'));buf='';const w=wait;wait=null;w(r)}}
+async function write(s){const b=enc.encode(s);
+ if(wr.properties.write&&wr.writeValueWithResponse)return wr.writeValueWithResponse(b);
+ if(wr.properties.writeWithoutResponse&&wr.writeValueWithoutResponse)return wr.writeValueWithoutResponse(b);
+ return wr.writeValue(b)}
+// Одна команда за раз: ответ ELM327 заканчивается символом «>».
+async function cmd(c,ms=4000){
+ buf='';let tm;const p=new Promise((ok,no)=>{wait=ok;tm=setTimeout(()=>{wait=null;no(Error('Нет ответа на '+c))},ms)});p.catch(()=>{});
+ try{await write(c+'\r');const r=(await p).trim();log(c+' → '+r.replace(/[\r\n]+/g,' | '));return r}
+ catch(e){wait=null;log(c+' ✕ '+e.message);await sleep(300);throw e}
+ finally{clearTimeout(tm)}}
+const exclusive=f=>{const p=lock.then(f);lock=p.catch(()=>{});return p};
+
+// Разбор CAN-кадров с заголовками; ext=1 для адресации BMW (лишний байт после ID).
+function frames(raw,ext){
+ const m={},out=[];
+ for(let l of raw.split(/[\r\n]+/)){l=l.replace(/\s/g,'').toUpperCase();if(!/^[0-9A-F]{7,}$/.test(l)||l.length%2===0)continue;
+  const id=l.slice(0,3),b=l.slice(3).match(/../g).map(h=>parseInt(h,16));if(ext)b.shift();
+  const t=b[0]>>4;
+  if(t===0)out.push(b.slice(1,1+(b[0]&15)));
+  else if(t===1)m[id]={n:(b[0]&15)*256+b[1],d:b.slice(2)};
+  else if(t===2&&m[id]){m[id].d.push(...b.slice(1));if(m[id].d.length>=m[id].n){out.push(m[id].d.slice(0,m[id].n));delete m[id]}}}
+ return out}
+async function read(req,n,f){
+ const bmw=req.startsWith('22'),r=await cmd(req),q=req.match(/../g).map(h=>parseInt(h,16));q[0]+=64;
+ for(const p of frames(r,bmw))if(p.length>=q.length+n&&q.every((x,i)=>p[i]===x))return f(p.slice(q.length));
+ return null}
+let bus='';
+async function useBus(b){if(bus===b)return;bus='';
+ const list=b==='bmw'?['ATSH6F1','ATCEA12','ATCRA612','ATFCSH6F1','ATFCSD12300F02','ATFCSM1']:['ATFCSM0','ATCEA','ATAR','ATSH7DF'];
+ for(const c of list)await cmd(c);bus=b}
+
+async function openLink(){
+ const g=await dev.gatt.connect(),svcs=await g.getPrimaryServices(),writers=[];
+ for(const s of svcs){let cs=[];try{cs=await s.getCharacteristics()}catch{continue}
+  const ns=cs.filter(c=>c.properties.notify||c.properties.indicate),ws=cs.filter(c=>c.properties.write||c.properties.writeWithoutResponse);
+  if(!ns.length||!ws.length)continue;log('Сервис '+s.uuid);
+  for(const c of ns)try{await c.startNotifications();c.removeEventListener('characteristicvaluechanged',onData);c.addEventListener('characteristicvaluechanged',onData)}catch{}
+  writers.push(...ws)}
+ for(const w of writers){wr=w;try{const r=await cmd('ATI',2500);if(/ELM|OBD|LINK|v\d/i.test(r))return}catch{}}
+ throw Error('Устройство не отвечает как адаптер ELM327. Выберите в списке именно OBD-адаптер.')}
+
+async function initCar(){
+ bus='';try{await cmd('ATZ',5000)}catch{}
+ for(const c of ['ATE0','ATL0','ATS0','ATH1','ATSP6'])await cmd(c);
+ await useBus('std');
+ let r=await cmd('0100',8000);
+ if(!frames(r).some(p=>p[0]===0x41)){await cmd('ATSP0');r=await cmd('0100',15000)}
+ if(!frames(r).some(p=>p[0]===0x41))throw Error('Адаптер найден, но машина не отвечает. Включите зажигание и попробуйте снова.')}
+
+const plausible=x=>has(x)&&x>-40&&x<170&&(!has(v.cool)||Math.abs(x-v.cool)<65);
+async function oilRead(s){await useBus(s.id.startsWith('22')?'bmw':'std');return read(s.id,s.n,s.f)}
+async function findOil(){
+ const want=OIL.find(s=>s.id===store.get('oilSrc'));
+ for(const s of want?[want]:OIL){let x=null;try{x=await oilRead(s)}catch{}
+  log('Масло, '+s.name+': '+(has(x)?x.toFixed(1)+' °C':'нет'));
+  if(plausible(x)){v.oil=x;return s}}
+ return null}
+
+const miss={};
+async function poll(list){for(const [k,req,n,f,chk] of list){if(miss[k]>2)continue;
+ const x=await read(req,n,f);if(x===null||(chk&&!chk(x))){miss[k]=(miss[k]||0)+1;v[k]=null}else{miss[k]=0;v[k]=x}}}
+async function loop(run){
+ let i=0,fails=0,probe=0;
+ while(alive===run){
+  try{await exclusive(async()=>{
+    // Обороты могли пропасть, потому что мотор заглушили: быстрые параметры не отключаем насовсем.
+    for(const [k] of FAST)miss[k]=0;
+    await useBus('std');await poll(FAST);
+    if(i%5===0){const m=(await cmd('ATRV')).match(/(\d+[.,]\d+)/);v.volt=m?parseFloat(m[1].replace(',','.')):null}
+    if(i%10===0)await poll(SLOW);
+    if(i%3===0){
+     if(oilSrc){const x=await oilRead(oilSrc);v.oil=plausible(x)?x:null}
+     else if(probe<3||i%60===0){probe++;oilSrc=await findOil()}
+     if(!(miss.gear>2)){await useBus('bmw');await poll(BMW)}}
+   });
+   fails=has(v.rpm)||has(v.cool)?0:fails+1;
+   if(fails)for(const k in miss)delete miss[k]; // после включения зажигания опросить всё заново
+   if(fails>=3)status('Машина не отвечает. Проверьте, включено ли зажигание.',1);
+   else status(oilSrc?'Подключено, данные обновляются.':'Подключено. Температуру масла блок не отдал: пришлите журнал Claude.',!oilSrc)
+  }catch(e){if(alive!==run)return;bus='';if(++fails>=5){v={};render();status('Связь потеряна: '+e.message,1);stop();return}}
+  if(alive!==run)return;
+  render();sample();i++;await sleep(400)}}
+
+let wl;async function awake(){try{wl=await navigator.wakeLock.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{if(alive&&!document.hidden)awake()});
+let runNo=0;
+function stop(){alive=0;const d=dev;dev=null;try{d?.gatt.disconnect()}catch{}try{wl?.release()}catch{}mode='off';v={};render();$('connect').textContent='Подключить';$('connect').disabled=false}
+async function start(){
+ if(!navigator.bluetooth){status(/iPhone|iPad|Mac/.test(navigator.userAgent)?'Здесь Bluetooth недоступен. Откройте страницу по https-ссылке в браузере Bluefy из App Store.':'Здесь Bluetooth недоступен. Откройте страницу по https-ссылке в Chrome на Android.',1);return}
+ $('connect').disabled=true;
+ try{
+  status('Выберите OBD-адаптер в списке.');
+  dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:U});
+  log('Адаптер: '+(dev.name||'без имени'));
+  dev.addEventListener('gattserverdisconnected',onLost);
+  mode='live';v={};hist=[];oilSrc=null;for(const k in miss)delete miss[k];render();draw();
+  status('Подключаюсь к адаптеру…');await openLink();
+  status('Адаптер ответил, ищу двигатель…');await initCar();
+  $('connect').textContent='Отключить';$('connect').disabled=false;awake();
+  alive=++runNo;loop(alive)
+ }catch(e){log('Ошибка: '+e.message);const live=mode==='live';if(live)stop();else $('connect').disabled=false;
+  status(e.name==='NotFoundError'?'Адаптер не выбран.':e.message,1)}}
+async function onLost(){
+ if(!alive||!dev)return;alive=0;wait=null;v={};oilSrc=null;render();
+ for(let n=1;n<=5&&dev;n++){status('Связь прервалась, переподключаюсь ('+n+' из 5)…',1);await sleep(2000);
+  if(!dev)return;
+  try{await openLink();await initCar();alive=++runNo;loop(alive);return}catch(e){log(e.message)}}
+ if(dev){stop();status('Адаптер недоступен. Проверьте его в разъёме и подключитесь снова.',1)}}
+
+/* ---------- Ошибки ---------- */
+const TXT={P0011:'Впускной распредвал: слишком раннее положение',P0014:'Выпускной распредвал: слишком раннее положение',P0016:'Рассогласование коленвала и распредвала',P0030:'Подогрев лямбда-зонда 1',P0087:'Низкое давление топлива в рампе',P0101:'Расходомер воздуха: неверный сигнал',P0112:'Датчик воздуха на впуске: низкий сигнал',P0113:'Датчик воздуха на впуске: высокий сигнал',P0117:'Датчик охлаждающей жидкости: низкий сигнал',P0118:'Датчик охлаждающей жидкости: высокий сигнал',P0128:'Мотор не выходит на температуру (часто термостат)',P0171:'Бедная смесь',P0172:'Богатая смесь',P0234:'Избыточный наддув',P0299:'Недостаточный наддув',P0300:'Пропуски зажигания в разных цилиндрах',P0301:'Пропуски зажигания, цилиндр 1',P0302:'Пропуски зажигания, цилиндр 2',P0303:'Пропуски зажигания, цилиндр 3',P0304:'Пропуски зажигания, цилиндр 4',P0335:'Датчик положения коленвала',P0340:'Датчик положения распредвала',P0420:'Низкая эффективность катализатора',P0442:'Малая утечка паров топлива',P0455:'Большая утечка паров топлива',P0456:'Очень малая утечка паров топлива',P0562:'Низкое напряжение бортсети',P0597:'Управление термостатом: обрыв цепи'};
+const code=(a,b)=>'PCBU'[a>>6]+((a>>4)&3)+(a&15).toString(16).toUpperCase()+b.toString(16).padStart(2,'0').toUpperCase();
+async function readDtc(){
+ const out=$('dtcOut');
+ if(!alive){out.innerHTML='<p>Сначала подключитесь к машине.</p>';return}
+ $('dtc').disabled=true;out.innerHTML='<p>Читаю…</p>';
+ try{const found=new Map();let answered=0;
+  await exclusive(async()=>{await useBus('std');
+   for(const [m,name] of [['03','сохранённая'],['07','ожидает подтверждения'],['0A','постоянная']]){
+    for(const p of frames(await cmd(m,8000))){if(p[0]!==parseInt(m,16)+64)continue;if(m==='03')answered=1;
+     for(let i=2;i+1<p.length&&i<2+p[1]*2;i+=2){if(!p[i]&&!p[i+1])continue;const c=code(p[i],p[i+1]);found.set(c,[...new Set([...(found.get(c)||[]),name])])}}}});
+  out.innerHTML=found.size?'<ul>'+[...found].map(([c,s])=>`<li><strong>${c}</strong> ${TXT[c]||'Нет описания в приложении'}<br><span class="mute">${s.join(', ')}</span></li>`).join('')+'</ul>'
+   :answered?'<p><strong>✓ Стандартных ошибок нет</strong></p>':'<p>⚠ Блок не ответил на запрос. Это не значит, что ошибок нет.</p>'
+ }catch(e){out.innerHTML='<p>⚠ Не удалось прочитать ошибки. Попробуйте ещё раз.</p>'}
+ $('dtc').disabled=false}
+
+/* ---------- Кнопки ---------- */
+$('connect').onclick=()=>{if(alive){stop();status('Отключено.')}else{if($('snd').checked)beep(660,1);start()}};
+$('dtc').onclick=readDtc;
+$('copy').onclick=async()=>{const l=$('log');try{await navigator.clipboard.writeText(l.value);$('copy').textContent='Скопировано'}catch{l.focus();l.select();$('copy').textContent='Выделено, скопируйте вручную'}setTimeout(()=>$('copy').textContent='Скопировать журнал',2500)};
+$('srcSel').innerHTML='<option value="">Автоматически</option>'+OIL.map(s=>`<option value="${s.id}">${s.name}</option>`).join('');
+$('srcSel').value=store.get('oilSrc')||'';
+$('srcSel').onchange=e=>{store.set('oilSrc',e.target.value);oilSrc=null;if(mode==='live')v.oil=null;render()};
+$('snd').checked=store.get('snd')==='1';$('snd').onchange=e=>{store.set('snd',e.target.checked?'1':'0');if(e.target.checked)beep(660,1)};
+const ro=new ResizeObserver(draw);ro.observe($('chart'));
+}
+</script>
+</body></html>
